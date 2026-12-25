@@ -1,114 +1,72 @@
-import { MCPServer } from "mcp-use";
+/** @format */
+
 import { z } from "zod";
+import { MCPServer } from "mcp-use";
+import { GithubRepoOverviewSchema } from "./src/schemas/github_repo.schema.js";
+import { fetchGithubRepoOverview } from "./src/tools/github_repo.tool.js";
 
+type AppInputType = {
+  owner: string;
+  repo: string;
+};
+export const AppInputSchemaType = z.object({
+  repo: z.string().describe("Name of the repository"),
+  owner: z.string().describe("Name of the repository owner"),
+});
+
+/**
+ * Create a Server from MCPServer instance
+ */
 const server = new MCPServer({
-  name: "02_github_mcp_tool",
-  title: "02_github_mcp_tool", // Human readable name of the server
+  name: "mcp_github_app_2026",
+  title: "mcp_github_app_2026",
+  description: "A server that provides an overview of GitHub repositories",
   version: "1.0.0",
-  description: "an mcp-use app",
-  instructions: "use show-app to open the app view", // Model-facing guidance — surfaced to the LLM by compatible clients.
-  websiteUrl: "https://mcp-use.com",
-  // Icons for your MCP Server, from public/ (or absolute URLs).
-  icons: [
-    {
-      src: "icon.svg",
-      mimeType: "image/svg+xml",
-      sizes: ["512x512"],
-    },
-  ],
-
-  // The MCP server is by default served at /mcp, to customise
-  // basePath: "/mcp",
-
-  // mcp-use has 1 line adapter for OAuth, import from mcp-use/oauth/*
-  // oauth: oauthClerkProvider(), // zero-config via MCP_USE_OAUTH_CLERK_FRONTEND_API_URL, import from mcp-use/oauth/*
-
-  // When OAuth is on, the HTML landing page (/mcp) is protected by default, set to true to keep the landing page public while /mcp stays bearer-protected.
-  // publicLandingPage: true,
+  instructions: `You are a GitHub repository assistant. You have access to the following tools:
+    1. get-repository-overview:
+       Get repository details such as name, description, stars, forks, language, and open issues count.
+    2. get-repository-open-issues:
+       Fetch all open issues of a GitHub repository.
+    3. get-repository-contributors:
+       Fetch contributors of a GitHub repository.
+    4. get-repository-pull-requests:
+       Fetch open pull requests of a GitHub repository.
+    Always ask for the repository owner and repository name if they are not provided.
+    Select the appropriate tool based on the user's request.
+  `,
 });
 
-// TOOLS
-
-// tool inputs are zod schemas. Important: set decriptions for the model to understand the input.
-const showAppInputSchema = z.object({
-  appName: z
-    .string()
-    .optional()
-    .describe(
-      "Optional title shown in the MCP App card instead of the default"
-    ),
-});
-
-// tool outputs are zod schemas. Important: set descriptions for the model to understand the output.
-const showAppOutputSchema = z.object({
-  message: z.string().describe("Message to display in the MCP App"),
-});
-
-export const showApp = server.tool(
+/**
+ * Register a github overview tool with the server
+ */
+export const GithubRepoOverviewTool = server.tool(
   {
-    name: "show-app", // Unique tool id on the wire.
-    title: "Show MCP App", // Short label in inspector and client UIs (falls back to name).
-    description: "Display the MCP App starter view", // LLM-facing summary of what the tool does.
-    inputSchema: showAppInputSchema, // Validated before the handler runs; .describe() text becomes LLM hints.
-    outputSchema: showAppOutputSchema, // Required when binding a view — the view reads structuredContent typed by this.
+    name: "get-repository-overview",
+    title: "Get Repository Overview",
+    description:
+      "Get repository details such as name, description, stars, forks, language, and open issues count.",
+    inputSchema: AppInputSchemaType,
+    outputSchema: GithubRepoOverviewSchema,
     view: {
-      name: "my-view", // directory under views/
-      description: "MCP App starter card with interactive demo hooks",
-      prefersBorder: false, // ask the host to skip a card border around the view
-      csp: {
-        resourceDomains: [
-          "https://fonts.googleapis.com",
-          "https://fonts.gstatic.com",
-        ],
-      },
-    },
-    // Behavioral hints for clients (readOnly / destructive / open-world).
-    annotations: {
-      readOnlyHint: true,
-      destructiveHint: false,
-      openWorldHint: false,
+      name: "repo_overview",
     },
   },
-  async ({ appName }, ctx) => {
-    // Brief delay so the pending skeleton is visible during dev/inspector demos.
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-
-    console.log(`The app name was: ${appName}`);
-    const data = { message: `The MCP App starter for ${appName} is ready!` };
-
+  async ({ owner, repo }) => {
+    const data = await fetchGithubRepoOverview(owner, repo);
+    const summary = `Repository ${data.name} Overview:
+  - Owner: ${data.owner.login}
+  - Private: ${data.private}
+  - URL: ${data.html_url}
+  - Description: ${data.description}
+  - Forks: ${data.forks_count}
+  - Stars: ${data.stargazers_count}
+  - Watchers: ${data.watchers_count}
+  - Default Branch: ${data.default_branch}
+  - Open Issues: ${data.open_issues_count}
+  - Topics: ${data.topics.join(", ")}
+  - Language: ${data.language}`;
     return {
-      content: [{ type: "text", text: data.message }],
-      structuredContent: data,
-    };
-  }
-);
-
-// say-hello — plain tool (no view); used by the Say Hello button in my-view
-const sayHelloInputSchema = z.object({
-  name: z.string().describe("Name to greet"),
-});
-
-const sayHelloOutputSchema = z.object({
-  greeting: z.string().describe("Greeting to display"),
-});
-
-export const sayHello = server.tool(
-  {
-    name: "say-hello",
-    title: "Say hello",
-    description: "Returns a greeting for the Say Hello button demo",
-    inputSchema: sayHelloInputSchema,
-    outputSchema: sayHelloOutputSchema,
-    annotations: {
-      readOnlyHint: true,
-      destructiveHint: false,
-      openWorldHint: false,
-    },
-  },
-  async ({ name }) => {
-    const data = { greeting: `Hello, ${name}!` };
-    return {
-      content: [{ type: "text", text: data.greeting }],
+      content: [{ type: "text", text: summary }],
       structuredContent: data,
     };
   }
